@@ -110,7 +110,8 @@ describe("shipments", () => {
     expect(created.totals).toEqual({ weightKg: 312, volumeM3: 1.3, pallets: 1 });
     const events = await shipmentsRepo.events(created.id);
     expect(events.map((e) => e.type)).toEqual(["created"]);
-    const audit = await auditRepo.list({ entity: "shipment" });
+    const audit = await auditRepo.list({ entity: "shipment", search: created.id });
+    expect(audit.items).toHaveLength(1);
     expect(audit.items[0]?.summary).toBe(`Created shipment ${created.reference}`);
     expect(audit.items[0]?.actorId).toBe(PERSONA_IDS.dispatcher);
   });

@@ -69,6 +69,10 @@ function statusFor(rng: Random, offset: number): ShipmentStatus {
   return rng.weighted(rule.statuses, rule.weights);
 }
 
+function notAfter(date: Date, limit: Date): Date {
+  return date.getTime() > limit.getTime() ? limit : date;
+}
+
 function randomPointIn(rng: Random, polygon: readonly Point[]): Point {
   const xs = polygon.map((p) => p.x);
   const ys = polygon.map((p) => p.y);
@@ -124,16 +128,27 @@ export function generateShipments(options: GenerateShipmentsOptions): Shipment[]
     const zone = rng.pick(zonesByDepot.get(depot.id) ?? zones);
     const offset = dayOffset(rng, historyDays);
     const day = addDays(today, offset);
-    const status = statusFor(rng, offset);
+    const rolledStatus = statusFor(rng, offset);
     const priority = rng.weighted(["standard", "express", "critical"] as const, [70, 25, 5]);
     const windowStart = addMinutes(day, rng.int(16, 30) * 30);
     const windowLength = priority === "critical" ? 60 : rng.pick([120, 180, 240]);
     const windowEnd = addMinutes(windowStart, windowLength);
     const parcels = parcelsFor(rng, priority, start + i);
-    const createdAt = addMinutes(day, -rng.int(12, 72) * 60);
+    const createdAt = notAfter(addMinutes(day, -rng.int(12, 72) * 60), now);
+    const rolledDelivery =
+      rolledStatus === "delivered"
+        ? addMinutes(windowStart, rng.int(-20, windowLength + 45))
+        : null;
+    // Nothing can be delivered or failed before its window opens, and no
+    // timestamp may lie in the future, whatever the time of day the seed runs.
+    const attempted = rolledStatus === "delivered" || rolledStatus === "failed";
+    const status: ShipmentStatus = attempted && windowStart > now ? "planned" : rolledStatus;
     const deliveredAt =
-      status === "delivered" ? addMinutes(windowStart, rng.int(-20, windowLength + 45)) : null;
-    const updatedAt = deliveredAt ?? (status === "created" ? createdAt : addMinutes(createdAt, 90));
+      status === "delivered" && rolledDelivery ? notAfter(rolledDelivery, now) : null;
+    const updatedAt = notAfter(
+      deliveredAt ?? (status === "created" ? createdAt : addMinutes(createdAt, 90)),
+      now,
+    );
 
     out.push({
       id: `shp_${start + i}`,

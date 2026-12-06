@@ -138,6 +138,20 @@ describe("generateShipments", () => {
     expect(generateShipments({ ...context, depots: [], count: 5, seed: 1 })).toEqual([]);
   });
 
+  it("never dates anything in the future", () => {
+    const now = new Date(2026, 5, 15, 0, 30);
+    for (const row of generateShipments({ ...context, now, count: 2000, seed: 4 })) {
+      expect(new Date(row.createdAt).getTime()).toBeLessThanOrEqual(now.getTime());
+      expect(new Date(row.updatedAt).getTime()).toBeLessThanOrEqual(now.getTime());
+      if (row.deliveredAt) {
+        expect(new Date(row.deliveredAt).getTime()).toBeLessThanOrEqual(now.getTime());
+      }
+      if (row.status === "delivered" || row.status === "failed") {
+        expect(new Date(row.timeWindow.start).getTime()).toBeLessThanOrEqual(now.getTime());
+      }
+    }
+  });
+
   it("keeps totals equal to the parcel sums", () => {
     for (const row of generateShipments({ ...context, count: 200, seed: 2 })) {
       const weight = row.parcels.reduce((n, p) => n + p.weightKg, 0);
